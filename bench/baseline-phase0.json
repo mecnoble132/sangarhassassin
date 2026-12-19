@@ -1,0 +1,19 @@
+{
+  "note": "First run of the benchmark route (index.html?bench), after Phase 0. Frames snap to the 60 Hz refresh, so compare meanMs and fps. Run-to-run noise on this machine is large: an identical run minutes earlier gave camp 59.9 fps, roofs 59.9 fps, palace 59.9 fps, bazaar 34.8 fps (by frame count). Run the route two or three times and compare like with like.",
+  "date": "2026-12-09T12:06:57.416Z",
+  "gpu": "ANGLE (Intel, Intel(R) HD Graphics 4600 (0x00000412) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "quality": "Low",
+  "canvas": "870×652",
+  "pixelRatio": 0.85,
+  "mode": "running",
+  "settleS": 2,
+  "measureS": 5,
+  "views": [
+    { "view": "bazaar gateway, day", "scene": "city", "time": "day", "frames": 176, "meanMs": 28.5, "medianMs": 33.3, "p90Ms": 33.5, "worstMs": 33.6, "fps": 35, "drawCalls": 754, "triangles": 1108059 },
+    { "view": "chowk, dusk", "scene": "city", "time": "dusk", "frames": 185, "meanMs": 27.1, "medianMs": 33.3, "p90Ms": 33.5, "worstMs": 116.9, "fps": 36.9, "drawCalls": 459, "triangles": 881765 },
+    { "view": "caravan camp, night", "scene": "city", "time": "night", "frames": 146, "meanMs": 34.5, "medianMs": 33.4, "p90Ms": 50.1, "worstMs": 66.9, "fps": 29, "drawCalls": 425, "triangles": 517789 },
+    { "view": "loft door on the roofs, dusk", "scene": "city", "time": "dusk", "frames": 135, "meanMs": 37.1, "medianMs": 33.4, "p90Ms": 50.2, "worstMs": 66.7, "fps": 27, "drawCalls": 331, "triangles": 507931 },
+    { "view": "step-well prison cell", "scene": "prison", "time": "dusk", "frames": 202, "meanMs": 24.9, "medianMs": 16.8, "p90Ms": 33.5, "worstMs": 50, "fps": 40.2, "drawCalls": 192, "triangles": 239663 },
+    { "view": "palace service court", "scene": "palace", "time": "day", "frames": 166, "meanMs": 30.3, "medianMs": 33.3, "p90Ms": 50.1, "worstMs": 66.8, "fps": 33, "drawCalls": 73, "triangles": 209909 }
+  ]
+}

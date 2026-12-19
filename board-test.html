@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Shade — journal board test</title>
+<style>
+  :root { --bg:#211d1a; --panel:#2c2622; --line:#4a3f37; --text:#e8dfd4; --dim:#a8998a; --ok:#7fbf7f; --bad:#e07a6a; --gold:#d9a95b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:20px; display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+  h1 { grid-column:1/-1; margin:0; font-size:20px; font-weight:600; }
+  h1 small { color:var(--dim); font-weight:400; font-size:13px; margin-left:8px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--gold); }
+  button { background:#3d342d; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--gold); } button:disabled { opacity:.35; }
+  button.primary { background:#6b4a22; border-color:var(--gold); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; font-size:13px; } .kv dt { color:var(--dim); }
+  ul { margin:6px 0 0; padding-left:18px; font-size:13px; }
+  pre.log { max-height:180px; overflow:auto; background:#1b1815; padding:8px; margin:10px 0 0; font-size:12px; white-space:pre-wrap; }
+  #tests { grid-column:1/-1; }
+  .test { font:12px ui-monospace, monospace; padding:2px 0; } .pass { color:var(--ok); } .fail { color:var(--bad); } .summary { font-weight:600; margin-bottom:6px; }
+  kbd { background:#1b1815; border:1px solid var(--line); border-radius:3px; padding:0 5px; font-size:12px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rooftop Shade — journal board test <small>Stage 2 · board.js + data/board.js</small></h1>
+
+  <section>
+    <h2>Play the story forward</h2>
+    <div class="row">
+      <button class="primary" id="next">Next story step</button>
+      <button id="open">Open the board <kbd>J</kbd></button>
+      <button id="reset">Start over</button>
+    </div>
+    <dl class="kv" id="kv"></dl>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <section>
+    <h2>Story items carried</h2>
+    <ul id="items"></ul>
+    <h2 style="margin-top:14px">Game checks</h2>
+    <dl class="kv" id="checks"></dl>
+  </section>
+
+  <section id="tests">
+    <h2>Automatic tests</h2>
+    <div id="testOut"></div>
+  </section>
+</main>
+
+<script type="module">
+import { Board, BoardView, boardCondition } from './src/board.js';
+import { PINS, THREADS, BOARD_SIZE } from './src/data/board.js';
+import { Campaign } from './src/campaign.js';
+
+// The clean run through the story, one step at a time.
+const RUN = [
+  ['main', 'prologue'], ['pin', 'mir_bakhsh'], ['main', 'M1'], ['quest', 'S1'], ['quest', 'S4'], ['main', 'M2'],
+  ['quest', 'S5'], ['main', 'M3'], ['main', 'M4'], ['main', 'M5'], ['quest', 'S2'], ['quest', 'S3'], ['main', 'M6'], ['main', 'M7'],
+];
+function doStep(c, b, [kind, id]) {
+  if (kind === 'main') c.completeMainMission(id);
+  else if (kind === 'quest') c.completeSideQuest(id);
+  else b.add(id);
+}
+function playTo(c, b, last) {
+  for (const s of RUN) { doStep(c, b, s); if (s[1] === last) return; }
+}
+
+// ================= Automatic tests =================
+const results = [];
+function test(name, fn) {
+  try { fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, msg: e.message }); console.error(name, e); }
+}
+function eq(a, b, what) { const sa = JSON.stringify(a), sb = JSON.stringify(b); if (sa !== sb) throw new Error(`${what}: expected ${sb}, got ${sa}`); }
+function ok(v, what) { if (!v) throw new Error(what); }
+const ids = (b) => b.pins.map((p) => p.id).sort();
+
+test('Data: unique ids, real conditions, threads join real pins, cards inside the board', () => {
+  const c = new Campaign();
+  eq(new Set(PINS.map((p) => p.id)).size, PINS.length, 'unique ids');
+  for (const p of PINS) {
+    boardCondition(p.after, c); // throws on a bad condition
+    ok(p.x > 0 && p.x < BOARD_SIZE.w && p.y > 0 && p.y < BOARD_SIZE.h, `${p.id} off the board`);
+    if (p.replaces) ok(PINS.some((q) => q.id === p.replaces), `${p.id} replaces unknown pin`);
+  }
+  for (const [a, b] of THREADS) ok(PINS.some((p) => p.id === a) && PINS.some((p) => p.id === b), `thread ${a}–${b}`);
+});
+
+test('Empty before the story starts', () => {
+  const b = new Board(); b.sync(new Campaign());
+  eq(b.pins.length, 0, 'no pins');
+});
+
+test("Nur's line pins Mir Bakhsh before M1 is done; no double pin later", () => {
+  const c = new Campaign(), b = new Board(), pinned = [];
+  b.on('pin', (e) => pinned.push(e.id));
+  b.bindCampaign(c);
+  c.completeMainMission('prologue');
+  eq(b.add('mir_bakhsh'), true, 'pinned');
+  c.completeMainMission('M1');
+  eq(pinned.filter((id) => id === 'mir_bakhsh').length, 1, 'only once');
+  eq(ids(b), ['firoz_prison', 'item_list', 'mir_bakhsh', 'moon_chamber', 'servants'], 'M1 pins');
+  eq(b.threads.length, 3, 'three threads from Mir Bakhsh');
+});
+
+test('After M2, "Firoz — safe at the loft" covers the prison pin', () => {
+  const c = new Campaign(), b = new Board(); b.bindCampaign(c);
+  playTo(c, b, 'M2');
+  ok(b.has('firoz_safe') && !b.has('firoz_prison'), 'covered');
+  ok(!b.threads.some((t) => t.includes('firoz_prison')), 'no thread to the covered pin');
+  ok(b.has('escape_route'), 'escape route');
+});
+
+test('The Pigeon Post lead appears after M3 and comes down when S2 is done', () => {
+  const c = new Campaign(), b = new Board(); b.bindCampaign(c);
+  playTo(c, b, 'M2'); ok(!b.has('s2_lead'), 'not before M3');
+  c.completeSideQuest('S5'); c.completeMainMission('M3'); ok(b.has('s2_lead'), 'after M3');
+  c.completeMainMission('M4'); c.completeMainMission('M5'); c.completeSideQuest('S2');
+  ok(!b.has('s2_lead'), 'gone after S2');
+  ok(b.hasItem('item_letters'), "Wazir's letters carried");
+});
+
+test('Story items: palace papers only after S4; hasItem ignores non-items', () => {
+  const c = new Campaign(), b = new Board(); b.bindCampaign(c);
+  c.completeMainMission('prologue'); c.completeMainMission('M1');
+  eq(b.hasItem('item_papers'), false, 'before S4');
+  c.completeSideQuest('S4');
+  eq([b.hasItem('item_papers'), b.hasItem('item_wax_seal'), b.hasItem('item_journal')], [true, true, true], 'after S4');
+  eq(b.hasItem('mir_bakhsh'), false, 'a person is not an item');
+});
+
+test('Whole clean run: every pin and every thread is up, nothing overlaps', () => {
+  const c = new Campaign(), b = new Board(); b.bindCampaign(c);
+  playTo(c, b, 'M7');
+  const expected = PINS.filter((p) => !p.live && !PINS.some((q) => q.replaces === p.id)).length;
+  eq(b.pins.length, expected, 'all pins (minus covered and finished leads)');
+  eq(b.threads.length, THREADS.length - 1, 'all threads (minus Mir Bakhsh → prison, covered by Firoz safe)');
+  const spots = b.pins.map((p) => `${p.x},${p.y}`);
+  eq(new Set(spots).size, spots.length, 'no two cards in the same spot');
+});
+
+test('Loading a save rebuilds the board with nothing marked new', () => {
+  const c = new Campaign(); const b0 = new Board(); playTo(c, b0, 'M3');
+  const loaded = Campaign.fromJSON(JSON.parse(JSON.stringify(c.toJSON())));
+  const b = new Board(); b.bindCampaign(loaded);
+  ok(b.has('passage_exit') && b.has('item_list'), 'rebuilt');
+  eq(b.newCount, 0, 'nothing new after loading');
+});
+
+test('New pins are marked new until the board is looked at', () => {
+  const c = new Campaign(), b = new Board(); b.bindCampaign(c);
+  c.completeMainMission('prologue'); c.completeMainMission('M1');
+  eq(b.newCount, 5, 'five new');
+  b.markAllSeen(); eq(b.newCount, 0, 'seen');
+  c.completeSideQuest('S1'); c.completeSideQuest('S4');
+  eq(b.newCount, 3, 'S4 adds three items');
+});
+
+test('Board view draws one card per pin and one string per thread; opening marks them seen', () => {
+  const c = new Campaign(), b = new Board(); b.bindCampaign(c);
+  playTo(c, b, 'M4');
+  const v = new BoardView(b);
+  v.open();
+  eq(v.cards.querySelectorAll('.rs-pin').length, b.pins.length, 'cards');
+  eq(v.svg.querySelectorAll('path').length, b.threads.length, 'threads');
+  ok(v.cards.querySelector('.rs-new'), 'new marks shown on this opening');
+  eq(b.newCount, 0, 'then seen');
+  v.cards.querySelector('[data-id="left_hand"]').click();
+  ok(v.noteEl.textContent.includes('cobra'), 'note shows when a card is clicked');
+  v.dispose();
+});
+
+const passed = results.filter((r) => r.ok).length;
+document.getElementById('testOut').innerHTML =
+  `<div class="summary ${passed === results.length ? 'pass' : 'fail'}">${passed} / ${results.length} tests passed</div>` +
+  results.map((r) => `<div class="test ${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ' — ' + r.msg}</div>`).join('');
+window.__boardTests = { passed, total: results.length, failures: results.filter((r) => !r.ok) };
+
+// ================= Interactive =================
+const $ = (id) => document.getElementById(id);
+let campaign, board, view, step, unbind;
+const log = (s) => { $('log').textContent = s + '\n' + $('log').textContent; };
+
+function setup() {
+  view?.dispose(); unbind?.();
+  campaign = new Campaign(); board = new Board(); unbind = board.bindCampaign(campaign);
+  view = new BoardView(board);
+  board.on('pin', (e) => log(`📌 ${e.pin.text}`));
+  step = 0; $('log').textContent = ''; render();
+}
+function render() {
+  const s = RUN[step];
+  $('next').disabled = !s;
+  $('next').textContent = s ? `Next: ${s[0] === 'pin' ? 'Nur pins Mir Bakhsh' : s[0] === 'main' ? 'finish ' + s[1] : 'side quest ' + s[1]}` : 'Story finished';
+  $('kv').innerHTML = `<dt>Campaign</dt><dd>${campaign.finished ? 'Ending' : campaign.current.label}</dd><dt>Pins up</dt><dd>${board.pins.length}</dd><dt>New since last look</dt><dd>${board.newCount}</dd><dt>Threads</dt><dd>${board.threads.length}</dd>`;
+  $('items').innerHTML = board.items.map((p) => `<li>${p.text}</li>`).join('') || '<li style="color:var(--dim)">none</li>';
+  $('checks').innerHTML = `<dt>Inner palace gate</dt><dd>${board.hasItem('item_papers') ? 'walk through (palace papers)' : 'sneak in'}</dd><dt>M7 spy hole</dt><dd>${board.hasItem('item_drawings') ? 'shown on the drawings' : 'unknown'}</dd><dt>Final strike</dt><dd>${board.hasItem('item_chisel') ? "Daud's chisel" : 'dagger'}</dd>`;
+}
+$('next').onclick = () => { const s = RUN[step++]; doStep(campaign, board, s); render(); };
+$('open').onclick = () => { view.open(); render(); };
+$('reset').onclick = setup;
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyJ') { view.toggle(); render(); }
+  if (e.code === 'Escape' && view.isOpen) { view.close(); }
+});
+setup();
+window.__boardDemo = { get board() { return board; }, get view() { return view; }, next: () => $('next').click() };
+</script>
+</body>
+</html>

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Shade — dialogue test</title>
+<style>
+  :root { --bg:#211d1a; --panel:#2c2622; --line:#4a3f37; --text:#e8dfd4; --dim:#a8998a; --ok:#7fbf7f; --bad:#e07a6a; --gold:#d9a95b; }
+  * { box-sizing: border-box; }
+  body { margin:0; color:var(--text); font:14px/1.45 system-ui, sans-serif;
+    background: radial-gradient(ellipse at 50% 30%, #5a3a28 0%, #2a1c16 45%, #120d0b 100%); min-height:100vh; }
+  main { max-width:1180px; margin:0 auto; padding:20px 20px 40vh; display:grid; grid-template-columns: 1.3fr 1fr; gap:20px; }
+  h1 { grid-column:1/-1; margin:0; font-size:20px; font-weight:600; }
+  h1 small { color:var(--dim); font-weight:400; font-size:13px; margin-left:8px; }
+  section { background:rgba(44,38,34,.92); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--gold); }
+  .conv { display:grid; grid-template-columns: 1fr auto; gap:4px 10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  .conv:last-child { border-bottom:0; }
+  .conv b { font-weight:600; } .conv small { color:var(--dim); display:block; }
+  .kind { font-size:11px; color:var(--gold); text-transform:uppercase; letter-spacing:.05em; margin-left:6px; }
+  button { background:#3d342d; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--gold); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  label { font-size:13px; color:var(--dim); }
+  .flags { display:grid; grid-template-columns:1fr 1fr; gap:2px 10px; font:12px ui-monospace, monospace; }
+  pre.log { max-height:200px; overflow:auto; background:#1b1815; padding:8px; margin:0; font-size:12px; white-space:pre-wrap; }
+  #tests { grid-column:1/-1; }
+  .test { font:12px ui-monospace, monospace; padding:2px 0; }
+  .pass { color:var(--ok); } .fail { color:var(--bad); }
+  .summary { font-weight:600; margin-bottom:6px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  kbd { background:#1b1815; border:1px solid var(--line); border-radius:3px; padding:0 5px; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rooftop Shade — dialogue test <small>Stage 2 · dialogue.js + data/dialogue.js · Prologue and M1</small></h1>
+
+  <section>
+    <h2>Conversations</h2>
+    <div id="convs"></div>
+  </section>
+
+  <section>
+    <h2>Controls</h2>
+    <div class="row">
+      <button id="playAll">Play Prologue → M1 in order</button>
+      <button id="stop">Stop</button>
+    </div>
+    <div class="row"><kbd>Space</kbd> skip line · <kbd>H</kbd> hold to pretend Azar walks out of earshot (eavesdrop)</div>
+    <div class="row">
+      <label>Speed <input type="range" id="speed" min="0.5" max="3" step="0.25" value="1"> <span id="speedV">1×</span></label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="far"> Azar is too far to hear (eavesdrop lines show as · · ·)</label>
+    </div>
+    <h2 style="margin-top:12px">Story flags (for <code>if</code> lines)</h2>
+    <div class="flags" id="flags"></div>
+    <h2 style="margin-top:12px">Log</h2>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <section id="tests">
+    <h2>Automatic tests</h2>
+    <div id="testOut"></div>
+  </section>
+</main>
+
+<script type="module">
+import { DialoguePlayer, Subtitles, readingTime, conditionHolds } from './src/dialogue.js';
+import { CONVERSATIONS, SPEAKERS } from './src/data/dialogue.js';
+import { FLAGS } from './src/data/campaign-data.js';
+import { Campaign } from './src/campaign.js';
+
+// ================= Automatic tests (silent players, time stepped by hand) =================
+const results = [];
+async function test(name, fn) {
+  try { await fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, msg: e.message }); console.error(name, e); }
+}
+function eq(a, b, what) {
+  const sa = JSON.stringify(a), sb = JSON.stringify(b);
+  if (sa !== sb) throw new Error(`${what}: expected ${sb}, got ${sa}`);
+}
+function ok(v, what) { if (!v) throw new Error(what); }
+function run(p, seconds, step = 0.05) { for (let t = 0; t < seconds; t += step) p.update(step); }
+
+const TEST_CONVS = {
+  a: { kind: 'scene', lines: [{ s: 'nur', t: 'One.' }, { s: 'azar', t: 'Two.' }] },
+  b: { kind: 'scene', lines: [{ s: 'nur', t: 'Bee.' }] },
+  cond: { kind: 'scene', lines: [
+    { s: 'azar', t: 'Always.' },
+    { s: 'azar', t: 'Only with papers.', if: 'palace_papers' },
+    { s: 'azar', t: 'Only without papers.', if: '!palace_papers' },
+    { s: 'azar', t: 'Both.', if: ['palace_papers', 'kotwal_journal'] },
+  ] },
+  ear: { kind: 'eavesdrop', lines: [{ s: 'captain', t: 'Small talk.' }, { s: 'mirBakhsh', t: 'The secret.', key: true }] },
+};
+
+await test('Every line has a known speaker and text; every condition names a real flag', () => {
+  for (const [id, c] of Object.entries(CONVERSATIONS)) {
+    ok(c.lines.length > 0, `${id} is empty`);
+    ok(['scene', 'eavesdrop', 'thought', 'pick'].includes(c.kind), `${id} has kind ${c.kind}`);
+    for (const l of c.lines) {
+      ok(SPEAKERS[l.s], `${id}: unknown speaker "${l.s}"`);
+      ok(typeof l.t === 'string' && l.t.trim(), `${id}: empty line`);
+      for (const f of [l.if ?? []].flat()) ok(FLAGS.includes(f.replace(/^!/, '')), `${id}: unknown flag "${f}"`);
+    }
+  }
+});
+
+await test('Prologue and M1 are all there', () => {
+  for (const id of ['prologue.memory', 'prologue.nur', 'prologue.cart', 'prologue.gate', 'm1.loft', 'm1.cloth_market', 'm1.tea_stall', 'm1.list', 'm1.rooftop', 'prison.wake'])
+    ok(CONVERSATIONS[id], `missing ${id}`);
+  eq(CONVERSATIONS['prologue.nur'].lines.length, 12, 'Nur at the camp');
+  eq(CONVERSATIONS['m1.tea_stall'].lines.filter((l) => l.key).length, 2, 'tea stall key lines');
+});
+
+await test('Reading time grows with length and stays between 2 and 7.5 s', () => {
+  eq(readingTime({ t: 'Go on.' }), 2, 'short line');
+  const long = readingTime(CONVERSATIONS['prologue.nur'].lines[7]);
+  ok(long > 6 && long <= 7.5, `long line ${long}`);
+  eq(readingTime({ t: 'x', hold: 4 }), 4, 'hold');
+  eq(readingTime({ t: 'Go on.' }, 2), 1, 'speed 2×');
+});
+
+await test('A conversation plays every line in order, then resolves', async () => {
+  const p = new DialoguePlayer({ conversations: TEST_CONVS });
+  const seen = [];
+  p.on('line', (e) => seen.push(e.line.t));
+  const done = p.play('a');
+  eq(p.current.line.t, 'One.', 'first line shows at once');
+  run(p, 10);
+  const r = await done;
+  eq(seen, ['One.', 'Two.'], 'order');
+  eq(r.stopped, false, 'not stopped');
+  eq(p.isPlaying, false, 'finished');
+});
+
+await test('Skipping goes to the next line', async () => {
+  const p = new DialoguePlayer({ conversations: TEST_CONVS });
+  const done = p.play('a');
+  p.next();
+  eq(p.current.line.t, 'Two.', 'skipped');
+  p.next();
+  eq((await done).heard, [0, 1], 'both still count as heard');
+});
+
+await test('Lines follow story flags', () => {
+  const flags = { palace_papers: false, kotwal_journal: false };
+  const p = new DialoguePlayer({ conversations: TEST_CONVS, getFlag: (f) => flags[f] });
+  eq(p.linesFor('cond').map((l) => l.t), ['Always.', 'Only without papers.'], 'no flags');
+  flags.palace_papers = true;
+  eq(p.linesFor('cond').map((l) => l.t), ['Always.', 'Only with papers.'], 'papers');
+  flags.kotwal_journal = true;
+  eq(p.linesFor('cond').map((l) => l.t), ['Always.', 'Only with papers.', 'Both.'], 'both');
+  ok(conditionHolds(undefined, () => false), 'no condition');
+});
+
+await test('Flags can come straight from the campaign', () => {
+  const c = new Campaign();
+  const p = new DialoguePlayer({ conversations: TEST_CONVS, getFlag: (f) => c.flag(f) });
+  c.completeMainMission('prologue'); c.completeMainMission('M1'); c.completeSideQuest('S4');
+  eq(p.linesFor('cond').map((l) => l.t), ['Always.', 'Only with papers.', 'Both.'], 'after S4');
+});
+
+await test('Prison wake-up line follows the campaign\'s wakeLine', () => {
+  const p = new DialoguePlayer();
+  const c = new Campaign();
+  c.completeMainMission('prologue');
+  const texts = [];
+  for (let i = 0; i < 4; i++) { const { wakeLine } = c.caught(); texts.push(p.linesFor('prison.wake', { variant: wakeLine })[0].t); c.escape(); }
+  eq(texts[0], 'Same cell. Same rats. Still breathing.', 'first');
+  eq(texts[3], texts[0], 'cycles');
+  eq(new Set(texts).size, 3, 'all three used');
+});
+
+await test('Eavesdrop: in range hears the key line', async () => {
+  const p = new DialoguePlayer({ conversations: TEST_CONVS });
+  const done = p.play('ear', { canHear: () => true });
+  run(p, 10);
+  const r = await done;
+  eq([r.heard, r.missed, r.heardKey], [[0, 1], [], true], 'heard all');
+});
+
+await test('Eavesdrop: walking away during the key line misses it', async () => {
+  const p = new DialoguePlayer({ conversations: TEST_CONVS });
+  let near = true;
+  const done = p.play('ear', { canHear: () => near });
+  run(p, readingTime(TEST_CONVS.ear.lines[0]) + 0.5);  // first line heard, into the second
+  near = false;
+  run(p, 10);
+  const r = await done;
+  eq([r.heard, r.missed, r.heardKey], [[0], [1], false], 'missed the secret');
+});
+
+await test('A new conversation cuts off the old one; queue waits instead', async () => {
+  const p = new DialoguePlayer({ conversations: TEST_CONVS });
+  const first = p.play('a');
+  const second = p.play('b');
+  eq((await first).stopped, true, 'first was cut off');
+  const third = p.play('a', { queue: true });
+  eq(p.current.id, 'b', 'b still playing');
+  run(p, 20);
+  eq((await second).stopped, false, 'b finished');
+  eq((await third).stopped, false, 'a played after b');
+});
+
+await test('stop() ends everything, queued ones too', async () => {
+  const p = new DialoguePlayer({ conversations: TEST_CONVS });
+  const a = p.play('a'); const b = p.play('b', { queue: true });
+  p.stop();
+  eq([(await a).stopped, (await b).stopped, p.isPlaying], [true, true, false], 'all stopped');
+});
+
+await test('Subtitles show the speaker name, stage direction and hide afterwards', async () => {
+  const subs = new Subtitles(document.body);
+  const p = new DialoguePlayer({ subtitles: subs });
+  const done = p.play('prologue.nur');
+  eq(subs.nameEl.textContent, 'Nur', 'name');
+  eq(subs.el.classList.contains('on'), true, 'visible');
+  for (let i = 0; i < 8; i++) p.next();
+  eq(subs.textEl.textContent, "(quietly) Not everyone. My father's master lived. Ustad Firoz.", 'stage direction');
+  p.stop(); await done;
+  eq(subs.el.classList.contains('on'), false, 'hidden');
+  subs.dispose();
+});
+
+await test('Cues and written notes show without a speaker name', () => {
+  const subs = new Subtitles(document.body);
+  const p = new DialoguePlayer({ subtitles: subs, conversations: { ...CONVERSATIONS, note: { kind: 'scene', lines: [{ s: 'narrator', note: true, t: 'A note.' }] } } });
+  p.play('m1.list_drop');
+  eq(subs.nameEl.style.display, 'none', 'no name on a cue');
+  ok(subs.textEl.querySelector('.rs-cue'), 'cue style');
+  p.play('note');
+  ok(subs.textEl.querySelector('.rs-note'), 'note style');
+  p.stop(); subs.dispose();
+});
+
+const passed = results.filter((r) => r.ok).length;
+document.getElementById('testOut').innerHTML =
+  `<div class="summary ${passed === results.length ? 'pass' : 'fail'}">${passed} / ${results.length} tests passed</div>` +
+  results.map((r) => `<div class="test ${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ' — ' + r.msg}</div>`).join('');
+window.__dialogueTests = { passed, total: results.length, failures: results.filter((r) => !r.ok) };
+
+// ================= Interactive player =================
+const $ = (id) => document.getElementById(id);
+const flags = Object.fromEntries(FLAGS.map((f) => [f, false]));
+const subs = new Subtitles(document.body);
+const player = new DialoguePlayer({ subtitles: subs, getFlag: (f) => flags[f] });
+let holdingH = false;
+const canHear = () => !$('far').checked && !holdingH;
+const log = (s) => { $('log').textContent = s + '\n' + $('log').textContent; };
+player.on('line', (e) => log(`${e.id} #${e.index}: ${e.speaker?.name || '(caption)'} — ${e.line.t}`));
+
+function play(id, opts = {}) {
+  const conv = CONVERSATIONS[id];
+  const variant = conv.kind === 'pick' ? Math.floor(Math.random() * conv.lines.length) : undefined;
+  return player.play(id, { canHear, variant, ...opts }).then((r) => {
+    log(`— ${id} ended${r.stopped ? ' (stopped)' : ''}. heard ${JSON.stringify(r.heard)} missed ${JSON.stringify(r.missed)}${conv.kind === 'eavesdrop' ? ` · key lines heard: ${r.heardKey}` : ''}`);
+    return r;
+  });
+}
+
+$('convs').innerHTML = Object.entries(CONVERSATIONS).map(([id, c]) =>
+  `<div class="conv"><div><b>${id}</b><span class="kind">${c.kind}</span><small>${c.where} · ${c.lines.length} line(s)</small></div><button data-id="${id}">Play</button></div>`).join('');
+$('convs').addEventListener('click', (e) => { const id = e.target.dataset?.id; if (id) play(id); });
+
+$('playAll').onclick = () => {
+  player.stop();
+  const order = ['prologue.memory', 'prologue.nur', 'prologue.cart', 'prologue.gate', 'm1.loft', 'm1.cloth_market', 'm1.tea_stall', 'm1.list', 'm1.rooftop'];
+  for (const id of order) play(id, { queue: true });
+};
+$('stop').onclick = () => player.stop();
+$('speed').oninput = (e) => { player.speed = +e.target.value; $('speedV').textContent = `${e.target.value}×`; };
+$('flags').innerHTML = FLAGS.map((f) => `<label><input type="checkbox" data-flag="${f}"> ${f}</label>`).join('');
+$('flags').addEventListener('change', (e) => { flags[e.target.dataset.flag] = e.target.checked; });
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); player.next(); }
+  if (e.code === 'KeyH') holdingH = true;
+});
+addEventListener('keyup', (e) => { if (e.code === 'KeyH') holdingH = false; });
+
+let last = performance.now();
+function loop(now) {
+  player.update(Math.min(0.1, (now - last) / 1000));
+  last = now;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

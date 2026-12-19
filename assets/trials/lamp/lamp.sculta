@@ -1,0 +1,9 @@
+# brass oil lamp, sized to replace the palace dish (metres, Z up, bottom at z=0)
+_bowl = revolve([(0.062,0),(0.066,0.006),(0.05,0.012),(0.028,0.02),(0.025,0.028),(0.036,0.032),(0.075,0.038),(0.112,0.052),(0.128,0.068),(0.134,0.074),(0.13,0.080),(0.118,0.078),(0.104,0.064),(0.07,0.052),(0.02,0.048)], segs=32)
+_spout = extrude2d([(0.105,-0.036),(0.178,-0.008),(0.178,0.008),(0.105,0.036)], 0.062, 0.078)
+_groove = extrude2d([(0.09,-0.018),(0.19,-0.004),(0.19,0.004),(0.09,0.018)], 0.069, 0.095)
+_ring = torus(0.028, 0.006) | rot(90,0,0) | move(-0.155,0,0.066)
+_wick = cyl(0.007, 0.04, segs=10, z0=0.044)
+_bead = sphere(0.0065) | decimate(0.2)
+_beads = [(0.1335*cos(deg(i*22.5+11.25)), 0.1335*sin(deg(i*22.5+11.25)), 0.071) for i in range(16)]
+lamp = _bowl | add(_spout) | cut(_groove) | add(_ring) | add(_wick) | add(_bead, at=_beads) | decimate(0.4) | smooth(angle=40) | unwrap() | mat("brass", color=(0.78,0.61,0.29), metallic=1.0, roughness=0.35)

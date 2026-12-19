@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Shade — campaign test</title>
+<style>
+  :root { --bg:#211d1a; --panel:#2c2622; --line:#4a3f37; --text:#e8dfd4; --dim:#a8998a; --ok:#7fbf7f; --bad:#e07a6a; --gold:#d9a95b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:20px; display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+  h1 { grid-column:1/-1; margin:0; font-size:20px; font-weight:600; }
+  h1 small { color:var(--dim); font-weight:400; font-size:13px; margin-left:8px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--gold); }
+  table.cal { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .cal th, .cal td { border:1px solid var(--line); padding:6px; font-size:12px; vertical-align:top; height:46px; }
+  .cal th { color:var(--dim); font-weight:500; height:auto; }
+  .cal td.none { background:transparent; border-color:transparent; }
+  .cal td.now { outline:2px solid var(--gold); outline-offset:-2px; }
+  .cal .main { font-weight:600; }
+  .st-done, .st-quest { background:#2f4a30; } .st-lost, .st-caught { background:#5a2d28; } .st-skipped { background:#3b3631; color:var(--dim); }
+  .cal small { display:block; color:var(--dim); }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  button { background:#3d342d; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--gold); }
+  button:disabled { opacity:.35; cursor:default; }
+  button.primary { background:#6b4a22; border-color:var(--gold); }
+  .kv { display:grid; grid-template-columns: max-content 1fr; gap:2px 14px; font-size:13px; }
+  .kv dt { color:var(--dim); }
+  .flags { display:grid; grid-template-columns: 1fr 1fr; gap:2px 10px; font:12px ui-monospace, monospace; }
+  .on { color:var(--ok); } .off { color:#6c6056; }
+  .status { padding:8px 10px; border-radius:5px; background:#1b1815; margin-bottom:8px; }
+  .status.prison { background:#4a2320; }
+  pre.log { max-height:220px; overflow:auto; background:#1b1815; padding:8px; margin:0; font-size:12px; white-space:pre-wrap; }
+  #tests { grid-column:1/-1; }
+  .test { font:12px ui-monospace, monospace; padding:2px 0; }
+  .pass { color:var(--ok); } .fail { color:var(--bad); }
+  .summary { font-weight:600; margin-bottom:6px; }
+  label { font-size:13px; color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rooftop Shade — campaign test <small>Stage 2 · campaign.js + save.js · saves to this browser</small></h1>
+
+  <section>
+    <h2>Calendar</h2>
+    <div id="status" class="status"></div>
+    <table class="cal" id="cal"></table>
+  </section>
+
+  <section>
+    <h2>Play</h2>
+    <div class="row" id="missionRow"></div>
+    <div class="row" id="questRow"></div>
+    <div class="row">
+      <button id="skip">Skip slot (rest)</button>
+      <button id="caught">Get caught</button>
+      <button id="escape">Escape prison</button>
+      <label><input type="checkbox" id="arif"> free Arif on the way out (S3)</label>
+      <label><input type="checkbox" id="stole"> S4: steal the seal (heat +1)</label>
+    </div>
+    <div class="row">
+      <button id="save">Save</button>
+      <button id="load">Load</button>
+      <button id="reset">New game</button>
+      <span id="saveInfo" style="color:var(--dim);font-size:12px;align-self:center"></span>
+    </div>
+    <dl class="kv" id="kv"></dl>
+    <h2 style="margin-top:12px">Story flags</h2>
+    <div class="flags" id="flags"></div>
+  </section>
+
+  <section style="grid-column:1/-1">
+    <h2>Log</h2>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <section id="tests">
+    <h2>Automatic tests</h2>
+    <div id="testOut"></div>
+  </section>
+</main>
+
+<script type="module">
+import { Campaign } from './src/campaign.js';
+import { SaveStore, memoryStorage } from './src/save.js';
+import { CALENDAR, FLAGS, MAIN_MISSIONS, SIDE_QUESTS, PART_NAMES, slotIndexOf, slotLabel } from './src/data/campaign-data.js';
+
+// ================= Automatic tests (in memory, never touch the real save) =================
+const results = [];
+function test(name, fn) {
+  try { fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, msg: e.message }); console.error(name, e); }
+}
+function eq(a, b, what) {
+  const sa = JSON.stringify(a), sb = JSON.stringify(b);
+  if (sa !== sb) throw new Error(`${what}: expected ${sb}, got ${sa}`);
+}
+function throws(fn, what) {
+  try { fn(); } catch { return; }
+  throw new Error(`${what}: expected an error`);
+}
+const at = (c) => slotLabel(c.state.slot);
+const slotStatus = (c, day, part) => c.state.slots[slotIndexOf(day, part)].status;
+
+test('Calendar has 13 slots, 8 main missions and 5 free slots', () => {
+  eq(CALENDAR.length, 13, 'slots');
+  eq(CALENDAR.filter((s) => s.main).length, 8, 'main');
+  eq(CALENDAR.filter((s) => !s.main).map((s) => slotLabel(s.index)),
+    ['Day 1 Afternoon', 'Day 1 Evening', 'Day 2 Morning', 'Day 3 Morning', 'Day 3 Afternoon'], 'free slots');
+});
+
+test('Clean run: all 5 side quests fit, ending reached, all 11 flags set', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue'); eq(at(c), 'Day 1 Morning', 'after prologue');
+  c.completeMainMission('M1');
+  c.completeSideQuest('S1');
+  c.completeSideQuest('S4');
+  c.completeMainMission('M2');
+  c.completeSideQuest('S5');
+  c.completeMainMission('M3'); c.completeMainMission('M4'); c.completeMainMission('M5');
+  c.completeSideQuest('S2');
+  c.completeSideQuest('S3');
+  c.completeMainMission('M6'); c.completeMainMission('M7');
+  eq(c.finished, true, 'finished');
+  eq(FLAGS.every((f) => c.flag(f)), true, 'all flags');
+  eq(c.timesCaught, 0, 'times caught');
+  eq(c.heat, 1, 'heat (M2 only)');
+  throws(() => c.skipSlot(), 'acting after the ending');
+});
+
+test('Side quests unlock at the right time', () => {
+  const c = new Campaign();
+  eq(c.availableSideQuests(), [], 'Night 0 is the prologue');
+  c.completeMainMission('prologue'); c.completeMainMission('M1');
+  eq(c.availableSideQuests(), ['S1', 'S4'], 'Day 1 Afternoon');
+  c.skipSlot(); c.skipSlot(); c.completeMainMission('M2');
+  eq(c.availableSideQuests(), ['S1', 'S4', 'S5'], 'Day 2 Morning (no S2/S3 before M3)');
+  throws(() => c.completeSideQuest('S2'), 'S2 before M3');
+  c.skipSlot(); c.completeMainMission('M3'); c.completeMainMission('M4'); c.completeMainMission('M5');
+  eq(c.availableSideQuests(), ['S1', 'S2', 'S3', 'S4', 'S5'], 'Day 3 Morning');
+});
+
+test('Main missions are fixed: no skipping them, no wrong mission', () => {
+  const c = new Campaign();
+  throws(() => c.skipSlot(), 'skip prologue');
+  throws(() => c.completeMainMission('M1'), 'M1 during prologue');
+  throws(() => c.completeSideQuest('S1'), 'side quest in a main slot');
+});
+
+test('Caught in a free slot (Day 1 Afternoon): only that slot is used up', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue'); c.completeMainMission('M1');
+  const r = c.caught();
+  eq(r.lostSlot, slotIndexOf(1, 1), 'lost slot');
+  eq(c.inPrison, true, 'in prison');
+  throws(() => c.completeSideQuest('S1'), 'side quest while in prison');
+  c.escape();
+  eq(at(c), 'Day 1 Evening', 'after escape');
+  eq(c.availableSideQuests(), ['S1', 'S4'], 'S1 can be tried again');
+  eq(slotStatus(c, 1, 1), 'caught', 'Day 1 Afternoon');
+  eq(slotStatus(c, 1, 2), 'pending', 'Day 1 Evening kept');
+  eq(c.timesCaught, 1, 'times caught');
+});
+
+test('Caught right before a main mission (Day 1 Evening): costs that slot only, M2 next', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue'); c.completeMainMission('M1'); c.skipSlot();
+  eq(c.caught().lostSlot, slotIndexOf(1, 2), 'lost slot');
+  c.escape();
+  eq(c.currentMission.id, 'M2', 'M2 next');
+  c.completeMainMission('M2');
+  eq(at(c), 'Day 2 Morning', 'Day 2 Morning kept');
+});
+
+test('Every capture costs exactly one free slot', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue');
+  c.caught(); c.escape();                    // in M1: loses Day 1 Afternoon
+  c.completeMainMission('M1');
+  c.caught(); c.escape();                    // in Day 1 Evening: loses it
+  eq(c.timesCaught, 2, 'caught twice');
+  eq(c.freeSlotsLeft(), 3, 'free slots left (5 - 2)');
+});
+
+test('Caught during a main mission (M1): mission is played again, next free slot lost', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue');
+  eq(c.caught().lostSlot, slotIndexOf(1, 1), 'lost Day 1 Afternoon');
+  c.escape();
+  eq(c.currentMission.id, 'M1', 'still M1');
+  c.completeMainMission('M1');
+  eq(at(c), 'Day 1 Evening', 'goes to the remaining free slot');
+});
+
+test("M2's scripted capture costs nothing", () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue'); c.completeMainMission('M1'); c.skipSlot(); c.skipSlot();
+  eq(c.caught({ scripted: true }).lostSlot, -1, 'nothing lost');
+  eq(c.timesCaught, 0, 'not counted');
+  eq(c.inPrison, false, 'mission keeps going');
+  throws(() => new Campaign().caught({ scripted: true }), 'scripted capture outside M2');
+});
+
+test('S3 finished during a prison escape (after M3) costs no slot', () => {
+  const c = new Campaign();
+  ['prologue', 'M1'].forEach((m) => c.completeMainMission(m));
+  c.skipSlot(); c.skipSlot(); c.completeMainMission('M2'); c.skipSlot(); c.completeMainMission('M3');
+  c.caught();                       // caught during M4
+  eq(c.escape({ rescueArif: true }).freedArif, true, 'Arif freed');
+  eq(c.flag('sleep_draught'), true, 'sleep draught');
+  eq(c.currentMission.id, 'M4', 'M4 waits');
+  eq(c.isQuestAvailable('S3'), false, 'S3 done');
+});
+
+test('Freeing Arif before M3 does nothing', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue');
+  c.caught();
+  eq(c.escape({ rescueArif: true }).freedArif, false, 'not yet');
+  eq(c.flag('sleep_draught'), false, 'no draught');
+});
+
+test('Caught in M7 with no free slot left loses nothing', () => {
+  const c = new Campaign();
+  for (const id of ['prologue', 'M1']) c.completeMainMission(id);
+  c.skipSlot(); c.skipSlot(); c.completeMainMission('M2'); c.skipSlot();
+  for (const id of ['M3', 'M4', 'M5']) c.completeMainMission(id);
+  c.skipSlot(); c.skipSlot(); c.completeMainMission('M6');
+  eq(c.caught().lostSlot, -1, 'nothing to lose');
+  c.escape();
+  eq(c.currentMission.id, 'M7', 'M7 again');
+});
+
+test('Wake-up lines cycle through all 3', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue');
+  const lines = [];
+  for (let i = 0; i < 4; i++) { lines.push(c.caught().wakeLine); c.escape(); }
+  eq(lines, [0, 1, 2, 0], 'wake lines');
+});
+
+test('Heat: M2 +1, stealing the seal in S4 +1', () => {
+  const c = new Campaign();
+  c.completeMainMission('prologue'); c.completeMainMission('M1');
+  c.completeSideQuest('S4', { stoleSeal: true });
+  eq(c.heat, 1, 'after stolen seal');
+  c.skipSlot(); c.completeMainMission('M2');
+  eq(c.heat, 2, 'after M2');
+});
+
+test('Save and load mid-game keeps everything', () => {
+  const store = new SaveStore(memoryStorage());
+  const c = new Campaign();
+  c.completeMainMission('prologue'); c.completeMainMission('M1'); c.completeSideQuest('S1');
+  store.save(c);
+  const loaded = store.load().campaign;
+  eq(loaded.toJSON(), c.toJSON(), 'state');
+  loaded.completeSideQuest('S4');
+  eq(loaded.flag('palace_papers'), true, 'loaded campaign keeps playing');
+});
+
+test('Autosave on every slot change; reloading in prison keeps you in prison', () => {
+  const store = new SaveStore(memoryStorage());
+  const c = new Campaign();
+  store.autosave(c);
+  eq(store.hasSave(), false, 'nothing saved yet');
+  c.completeMainMission('prologue');
+  eq(store.load().campaign.current.label, 'Day 1 Morning', 'autosaved slot');
+  c.caught();
+  const l = store.load().campaign;
+  eq(l.inPrison, true, 'still in prison after reload');
+  eq(l.timesCaught, 1, 'capture kept');
+  l.escape();
+  eq(l.state.slots[slotIndexOf(1, 1)].status, 'lost', 'slot still lost');
+});
+
+test('Broken or old saves are refused', () => {
+  const mem = memoryStorage();
+  const store = new SaveStore(mem);
+  eq(store.load(), null, 'no save');
+  mem.setItem(store.key, JSON.stringify({ campaign: { version: 99 } }));
+  throws(() => store.load(), 'wrong version');
+  mem.setItem(store.key, '{not json');
+  throws(() => store.load(), 'bad JSON');
+});
+
+const passed = results.filter((r) => r.ok).length;
+document.getElementById('testOut').innerHTML =
+  `<div class="summary ${passed === results.length ? 'pass' : 'fail'}">${passed} / ${results.length} tests passed</div>` +
+  results.map((r) => `<div class="test ${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ' — ' + r.msg}</div>`).join('');
+window.__campaignTests = { passed, total: results.length, failures: results.filter((r) => !r.ok) };
+
+// ================= Interactive campaign (real browser save) =================
+const store = new SaveStore();
+let campaign, stopAutosave = () => {};
+const $ = (id) => document.getElementById(id);
+
+function use(c) {
+  stopAutosave();
+  campaign = c;
+  stopAutosave = store.autosave(campaign);
+  campaign.on('change', render);
+  render();
+}
+function act(fn) {
+  try { fn(); } catch (e) { alert(e.message); }
+  render();
+}
+
+function render() {
+  const c = campaign, s = c.state;
+  // status line
+  const st = $('status');
+  st.className = 'status' + (c.inPrison ? ' prison' : '');
+  st.textContent = c.finished ? 'The story is over: Dawn Over Sangarh.'
+    : c.inPrison ? `In the step-well prison (caught ${c.timesCaught}×). Escape to continue.`
+    : c.currentMission ? `${c.current.label}: main mission ${c.currentMission.id} "${c.currentMission.title}"`
+    : `${c.current.label}: free slot. ${c.availableSideQuests().length} side quest(s) available.`;
+
+  // calendar
+  let html = '<tr><th></th>' + PART_NAMES.map((p) => `<th>${p}</th>`).join('') + '</tr>';
+  for (let day = 0; day <= 3; day++) {
+    html += `<tr><th>${day === 0 ? 'Night 0' : 'Day ' + day}</th>`;
+    for (let part = 0; part < 4; part++) {
+      const i = slotIndexOf(day, part);
+      if (i < 0) { html += '<td class="none"></td>'; continue; }
+      const slot = CALENDAR[i], ss = s.slots[i];
+      const m = slot.main && MAIN_MISSIONS.find((x) => x.id === slot.main);
+      const label = m ? `<span class="main">${m.id}</span> <small>${m.title}</small>` : '<span>free</span>';
+      const note = ss.status === 'pending' ? '' : `<small>${ss.status}${ss.note && ss.note !== slot.main ? ': ' + ss.note : ''}</small>`;
+      html += `<td class="st-${ss.status}${i === s.slot && !c.finished ? ' now' : ''}">${label}${note}</td>`;
+    }
+    html += '</tr>';
+  }
+  $('cal').innerHTML = html;
+
+  // buttons
+  const playing = !c.finished && !c.inPrison;
+  const m = c.currentMission;
+  $('missionRow').innerHTML = '';
+  if (m) {
+    const b = document.createElement('button');
+    b.className = 'primary'; b.textContent = `Complete ${m.id}: ${m.title}`; b.disabled = !playing;
+    b.onclick = () => act(() => c.completeMainMission(m.id));
+    $('missionRow').append(b);
+    if (m.id === 'M2') {
+      const b2 = document.createElement('button');
+      b2.textContent = 'M2 scripted capture'; b2.disabled = !playing;
+      b2.onclick = () => act(() => c.caught({ scripted: true }));
+      $('missionRow').append(b2);
+    }
+  }
+  $('questRow').innerHTML = '';
+  for (const q of SIDE_QUESTS) {
+    const b = document.createElement('button');
+    const done = s.sideQuests[q.id] === 'done';
+    b.textContent = `${q.id} ${q.title}${done ? ' ✓' : ''}`;
+    b.disabled = !playing || !c.isQuestAvailable(q.id);
+    b.onclick = () => act(() => c.completeSideQuest(q.id, { stoleSeal: $('stole').checked }));
+    $('questRow').append(b);
+  }
+  $('skip').disabled = !playing || !c.current.isFree;
+  $('caught').disabled = !playing;
+  $('escape').disabled = !c.inPrison;
+
+  // info
+  $('kv').innerHTML = `
+    <dt>Now</dt><dd>${c.finished ? 'Ending' : c.current.label}</dd>
+    <dt>Times caught</dt><dd>${c.timesCaught}</dd>
+    <dt>Heat</dt><dd>${c.heat}</dd>
+    <dt>Free slots left</dt><dd>${c.finished ? 0 : c.freeSlotsLeft()}</dd>
+    <dt>Side quests done</dt><dd>${Object.values(s.sideQuests).filter((v) => v === 'done').length} / ${SIDE_QUESTS.length}</dd>`;
+  $('flags').innerHTML = FLAGS.map((f) => `<span class="${s.flags[f] ? 'on' : 'off'}">${s.flags[f] ? '●' : '○'} ${f}</span>`).join('');
+  $('log').textContent = s.log.slice().reverse().join('\n');
+  $('log').scrollTop = 0;
+}
+
+$('skip').onclick = () => act(() => campaign.skipSlot());
+$('caught').onclick = () => act(() => campaign.caught());
+$('escape').onclick = () => act(() => campaign.escape({ rescueArif: $('arif').checked }));
+$('save').onclick = () => { $('saveInfo').textContent = 'Saved ' + new Date(store.save(campaign)).toLocaleTimeString(); };
+$('load').onclick = () => act(() => {
+  const l = store.load();
+  if (!l) throw new Error('No save yet');
+  use(l.campaign);
+  $('saveInfo').textContent = 'Loaded save from ' + new Date(l.savedAt).toLocaleTimeString();
+});
+$('reset').onclick = () => {
+  if (!confirm('Start a new game? This replaces the save in this browser.')) return;
+  use(new Campaign()); store.save(campaign); $('saveInfo').textContent = 'New game';
+};
+
+let start;
+try { start = store.load()?.campaign; } catch (e) { console.warn('Save could not be loaded:', e); }
+use(start ?? new Campaign());
+if (start) $('saveInfo').textContent = 'Continued from the save';
+</script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Shade — test build</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #f1e6d2; --dim: #b9a98f; --accent: #e0a24a; --bg: rgba(18, 12, 10, 0.86); }
+  html, body { margin: 0; height: 100%; background: #0d0907; overflow: hidden; font-family: Georgia, 'Times New Roman', serif; color: var(--ink); }
+  canvas#c { display: block; width: 100vw; height: 100vh; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,24,16,0.72), rgba(8,5,4,0.92)); z-index: 70; }
+  .overlay.hidden { display: none; }
+  .panel { width: min(640px, 92vw); background: var(--bg); border: 1px solid rgba(224, 162, 74, 0.35); padding: 28px 32px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+  h1 { margin: 0 0 4px; font-weight: normal; letter-spacing: 0.04em; font-size: 28px; color: #f6dcae; }
+  .sub { color: var(--dim); margin: 0 0 18px; font-style: italic; }
+  table.keys { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0 18px; }
+  table.keys td { padding: 3px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  table.keys td:first-child { color: var(--accent); width: 34%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  .row label { color: var(--dim); min-width: 120px; font-size: 14px; }
+  button { font-family: inherit; font-size: 15px; color: var(--ink); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); padding: 7px 16px; cursor: pointer; }
+  button:hover { background: rgba(224,162,74,0.18); }
+  button.sel { background: rgba(224,162,74,0.32); border-color: var(--accent); }
+  button.primary { background: #8a4b1c; border-color: #c27a3a; font-size: 17px; padding: 10px 26px; }
+  button.primary:hover { background: #a35a22; }
+  .note { font-size: 12.5px; color: var(--dim); margin-top: 8px; }
+  .bar { height: 6px; background: rgba(255,255,255,0.1); margin-top: 14px; display: none; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.15s; }
+  input[type=range] { width: 180px; accent-color: var(--accent); }
+  /* over the picture, under the HUD: vignette, the red flash when hurt, the fade to black (ui.screenFx) */
+  .screenFx { position: fixed; inset: 0; pointer-events: none; }
+  #vignetteFx { z-index: 1; background: radial-gradient(ellipse 80% 100% at 50% 50%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.12) 62%, rgba(0,0,0,0.28) 100%); }
+  #hurtFx { z-index: 2; visibility: hidden; opacity: 0; mix-blend-mode: multiply; background: radial-gradient(ellipse 80% 100% at 50% 50%, rgb(255,190,180) 20%, rgb(230,110,100) 100%); }
+  #fadeFx { z-index: 3; visibility: hidden; opacity: 0; background: #000; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #cross { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255,240,220,0.55); box-shadow: 0 0 2px #000; }
+  #prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 18px; text-shadow: 0 1px 3px #000; opacity: 0; transition: opacity 0.15s; }
+  #prompt b { display: inline-block; border: 1px solid var(--ink); padding: 0 7px; margin-right: 8px; font-family: ui-monospace, monospace; }
+  #gem { position: absolute; left: 50%; bottom: 26px; width: 46px; height: 18px; margin-left: -23px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); background: #111; box-shadow: 0 0 10px rgba(0,0,0,0.8); }
+  #breath { position: absolute; left: 50%; bottom: 52px; width: 120px; height: 6px; margin-left: -60px; border-radius: 3px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.3); opacity: 0; transition: opacity 0.4s; overflow: hidden; }
+  #breath > i { display: block; height: 100%; width: 100%; background: #8fc8d8; }
+  #gemLabel { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 11px; color: var(--dim); letter-spacing: 0.1em; }
+  #guardStat { position: absolute; right: 18px; top: 14px; font-size: 14px; text-shadow: 0 1px 2px #000; }
+  #guardStat i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  #msg { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-size: 26px; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity 0.4s; text-align: center; }
+  #fps { position: absolute; right: 10px; top: 40px; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; background: rgba(0,0,0,0.55); padding: 6px 9px; color: #cfe8c8; white-space: pre; display: none; }
+  #credits { z-index: 80; }
+  #credits .panel { max-height: 86vh; overflow-y: auto; }
+  #creditsList { margin: 6px 0 18px; padding: 0; list-style: none; font-size: 14px; }
+  #creditsList li { padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  #creditsList .what { color: #f6dcae; }
+  #creditsList .line { display: block; color: var(--ink); margin-top: 3px; }
+  #creditsList .meta { display: block; color: var(--dim); font-size: 12.5px; margin-top: 3px; }
+  #creditsList a { color: var(--accent); }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignetteFx" class="screenFx"></div>
+<div id="hurtFx" class="screenFx"></div>
+<div id="fadeFx" class="screenFx"></div>
+
+<div id="hud">
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="breath"><i></i></div><div id="gem"></div><div id="gemLabel">VISIBILITY</div>
+  <div id="guardStat"></div>
+  <div id="msg"></div>
+  <div id="fps"></div>
+</div>
+
+<div id="start" class="overlay">
+  <div class="panel">
+    <h1>Rooftop Shade</h1>
+    <p class="sub">Test build. Story: the Prologue, from the caravan camp to the pigeon loft. Bazaar (M1): starts at the cloth market gateway, ready to tail Mir Bakhsh (not saved). Prison break (M2): the whole of M2 from the loft, Day 1 Night (not saved). Test city: two test districts and a door into a room. Courtyard: the Stage 0 guard. Movement course: rooftop gap jumps to try out. Step-well prison: the escape route from the cell (M2, first piece). Palace (M3): the service court, east wing, Moon Chamber and Hall of Echoes (M3, first piece; out of the service gate to the forecourt and the royal avenue). Everything is generated in code.</p>
+    <table class="keys">
+      <tr><td>Mouse</td><td>Look</td></tr>
+      <tr><td>W A S D</td><td>Move</td></tr>
+      <tr><td>Shift</td><td>Run (loud)</td></tr>
+      <tr><td>C  (or hold Ctrl)</td><td>Crouch (quiet, harder to see)</td></tr>
+      <tr><td>Space</td><td>Jump · at a ledge: climb up or grab it · hanging: W climb, S down, A/D shimmy, C let go · swimming: Space up, C dive</td></tr>
+      <tr><td>E</td><td>Use: doors, talk, board · takedown from behind · torches</td></tr>
+      <tr><td>Left mouse</td><td>Strike the guard under the crosshair. Wait for the bar under the crosshair to fill for a full blow (a ring shows a guard in reach); a full blow while falling from a jump is a critical, at a run it knocks him further · throw a pebble (pebbles in hand)</td></tr>
+      <tr><td>Right mouse</td><td>Block (hold): jabs from in front glance off. A guard who pulls his spear far back is winding up a heavy sweep: step back out of reach, or block it (it knocks your blade aside for a moment)</td></tr>
+      <tr><td>J</td><td>Journal board</td></tr>
+      <tr><td>1–4 · mouse wheel</td><td>Tool belt</td></tr>
+      <tr><td>Enter</td><td>Skip a line of dialogue</td></tr>
+      <tr><td>F · V · R · Esc</td><td>FPS counter · guard vision cone · back to start point · menu</td></tr>
+    </table>
+    <div class="row"><label>Start in</label>
+      <button data-scene="story">Story</button><button data-scene="bazaar">Bazaar (M1)</button><button data-scene="m2">Prison break (M2)</button><button data-scene="city">Test city</button><button data-scene="courtyard">Courtyard (guard)</button><button data-scene="course">Movement course</button><button data-scene="prison">Step-well prison</button><button data-scene="palace">Palace (M3)</button>
+    </div>
+    <div class="row"><label>Graphics quality</label>
+      <button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button>
+    </div>
+    <div class="row" style="margin-top:18px"><button id="go" class="primary">Build</button><button class="creditsBtn">Credits</button></div>
+    <div class="bar" id="bar"><div></div></div>
+    <div class="note" id="loadNote">Headphones recommended. The first build takes a few seconds while textures are generated.</div>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel">
+    <h1>Paused</h1>
+    <p class="sub" id="clickToPlay">Click “Resume” to capture the mouse.</p>
+    <p class="sub" id="story" style="font-style:normal;color:#e6c995"></p>
+    <div class="row"><button id="resume" class="primary">Resume</button></div>
+    <div class="row"><label>Graphics quality</label>
+      <button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button>
+    </div>
+    <div class="note" id="texNote"></div>
+    <div class="row"><label>FPS counter</label><button id="fpsToggle">Off</button></div>
+    <div class="row"><label>Guard vision cone</label><button id="coneToggle">Off</button></div>
+    <div class="row"><label>Mouse sensitivity</label><input id="sens" type="range" min="0.6" max="4" step="0.1" value="2.2"></div>
+    <div class="row"><label>Volume</label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></div>
+    <div class="row"><button id="reset">Back to start point</button><button id="reload">Reload page</button><button id="newStory">Restart story</button><button class="creditsBtn">Credits</button></div>
+    <div class="note">The story saves by itself at each new time of day, capture and escape.</div>
+    <div class="note">Keys: Esc menu · J journal board · 1–4 / wheel tool belt · Enter skip a line · F FPS counter · R back to start point</div>
+  </div>
+</div>
+
+<div id="credits" class="overlay hidden">
+  <div class="panel">
+    <h1>Credits</h1>
+    <p class="sub">Rooftop Shade uses these works by others, with thanks.</p>
+    <ul id="creditsList"></ul>
+    <div class="row"><button id="creditsClose" class="primary">Close</button></div>
+  </div>
+</div>
+
+<script>
+  // Friendly messages for the two most common problems.
+  (function () {
+    function show(msg) {
+      var n = document.getElementById('loadNote');
+      if (n) { n.innerHTML = msg; n.style.color = '#ffb08a'; }
+      var b = document.getElementById('go'); if (b) b.disabled = true;
+    }
+    if (location.protocol === 'file:') {
+      show('This page must be served over http, not opened as a file. In this folder run <b>python3 -m http.server 8000</b> (Windows: <b>py -m http.server 8000</b>) and open <b>http://localhost:8000</b>. See README.md.');
+    }
+    var c = document.createElement('canvas');
+    if (!c.getContext('webgl2')) show('WebGL 2 is not available in this browser. Use a recent Chrome, Edge or Firefox with hardware acceleration enabled.');
+    window.addEventListener('error', function (e) { show('Error: ' + (e.message || e) + ' — please send me this message.'); });
+    window.addEventListener('unhandledrejection', function (e) { show('Error: ' + (e.reason && e.reason.message || e.reason) + ' — please send me this message.'); });
+  })();
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "rooftop-shade",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Rooftop Shade: a first-person stealth game in 1600s Rajasthan (three.js).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "bake": "node tools/bake-sculpts.mjs --force && node tools/bake-textures.mjs --force",
+    "bake:check": "node tools/bake-textures.mjs --check"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "ktx2-encoder": "^0.6.0",
+    "meshoptimizer": "^1.3.0",
+    "vite": "^8.4.2"
+  }
+}

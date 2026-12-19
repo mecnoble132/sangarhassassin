@@ -1,0 +1,74 @@
+{
+ "version": 2,
+ "sources": "b14f8a21411a1e83",
+ "files": {
+  "chr_hands_low.glb": {
+   "kind": "hands",
+   "cell": 0.0034,
+   "sigma": 0.0034,
+   "bytes": 379760,
+   "verts": 6966
+  },
+  "chr_hands_medium.glb": {
+   "kind": "hands",
+   "cell": 0.0024,
+   "sigma": 0.0034,
+   "bytes": 710496,
+   "verts": 14116
+  },
+  "chr_hands_high.glb": {
+   "kind": "hands",
+   "cell": 0.0016,
+   "sigma": 0.0034,
+   "bytes": 1497972,
+   "verts": 31618
+  },
+  "chr_hands_npc.glb": {
+   "kind": "hands",
+   "cell": 0.008,
+   "sigma": 0.0046,
+   "bytes": 109852,
+   "verts": 1226
+  },
+  "chr_head_guard.glb": {
+   "kind": "head",
+   "cell": 0.0024,
+   "bytes": 3095972,
+   "verts": 35778,
+   "triangles": {
+    "head": [
+     71396,
+     610
+    ],
+    "veil": [
+     43952,
+     456
+    ],
+    "turban": [
+     36560,
+     928
+    ]
+   }
+  },
+  "chr_head_people.glb": {
+   "kind": "head",
+   "cell": 0.0038,
+   "bytes": 1285068,
+   "verts": 14264,
+   "triangles": {
+    "head": [
+     28422,
+     603
+    ],
+    "veil": [
+     17468,
+     406
+    ],
+    "turban": [
+     14464,
+     1010
+    ]
+   }
+  }
+ }
+}

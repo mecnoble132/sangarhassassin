@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Shade — interaction + objectives test</title>
+<style>
+  :root { --bg:#211d1a; --panel:#2c2622; --line:#4a3f37; --text:#e8dfd4; --dim:#a8998a; --ok:#7fbf7f; --bad:#e07a6a; --gold:#d9a95b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:84px 20px 30px; display:grid; grid-template-columns: auto 1fr; gap:20px; }
+  h1 { grid-column:1/-1; margin:0; font-size:20px; font-weight:600; }
+  h1 small { color:var(--dim); font-weight:400; font-size:13px; margin-left:8px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--gold); }
+  canvas { display:block; background:#3a2c22; border-radius:6px; cursor:crosshair; max-width:100%; }
+  #prompt { height:30px; margin-top:8px; text-align:center; font-size:15px; }
+  #prompt b { display:inline-block; min-width:22px; padding:1px 6px; margin-right:8px; border:1px solid var(--gold); border-radius:4px; color:var(--gold); }
+  .steps { list-style:none; padding:0; margin:0; font-size:13px; }
+  .steps li { padding:3px 0; } .steps .done { color:var(--ok); text-decoration:line-through; } .steps .current { color:var(--gold); font-weight:600; } .steps .todo { color:var(--dim); }
+  .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; font-size:13px; margin-top:10px; } .kv dt { color:var(--dim); }
+  pre.log { max-height:160px; overflow:auto; background:#1b1815; padding:8px; margin:10px 0 0; font-size:12px; white-space:pre-wrap; }
+  .keys { font-size:12px; color:var(--dim); margin-top:6px; }
+  kbd { background:#1b1815; border:1px solid var(--line); border-radius:3px; padding:0 5px; }
+  button { background:#3d342d; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  #tests { grid-column:1/-1; }
+  .test { font:12px ui-monospace, monospace; padding:2px 0; } .pass { color:var(--ok); } .fail { color:var(--bad); } .summary { font-weight:600; margin-bottom:6px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rooftop Shade — interaction + objectives test <small>Stage 2 · interact.js + objectives.js · a top-down walk through M1</small></h1>
+
+  <section>
+    <h2>M1 sandbox (top-down)</h2>
+    <canvas id="cv" width="640" height="416"></canvas>
+    <div id="prompt"></div>
+    <div class="keys"><kbd>W A S D</kbd> move · mouse: where Azar looks · <kbd>C</kbd> crouch · <kbd>E</kbd> use (hold for the wheel) · <kbd>Space</kbd> skip line</div>
+  </section>
+
+  <section>
+    <h2>Objectives</h2>
+    <div id="mtitle" style="font-weight:600"></div>
+    <ul class="steps" id="steps"></ul>
+    <dl class="kv" id="kv"></dl>
+    <div style="margin-top:10px"><button id="caught">Get caught (restarts M1)</button> <button id="restart">Restart demo</button></div>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <section id="tests">
+    <h2>Automatic tests</h2>
+    <div id="testOut"></div>
+  </section>
+</main>
+
+<script type="module">
+import { Interactions } from './src/interact.js';
+import { Objectives, ObjectiveHud } from './src/objectives.js';
+import { OBJECTIVES } from './src/data/objectives.js';
+import { Campaign } from './src/campaign.js';
+import { DialoguePlayer, Subtitles } from './src/dialogue.js';
+
+// ================= Automatic tests =================
+const results = [];
+async function test(name, fn) {
+  try { await fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, msg: e.message }); console.error(name, e); }
+}
+function eq(a, b, what) { const sa = JSON.stringify(a), sb = JSON.stringify(b); if (sa !== sb) throw new Error(`${what}: expected ${sb}, got ${sa}`); }
+function ok(v, what) { if (!v) throw new Error(what); }
+const P = (x, z, fx = 0, fz = -1, crouched = false) => ({ pos: { x, y: 0, z }, forward: { x: fx, z: fz }, crouched });
+
+await test('Prompt shows in reach and facing; not behind, too far or too high', () => {
+  const it = new Interactions();
+  it.add({ label: 'Pick up the list', position: { x: 0, y: 0, z: -1 } });
+  it.update(0, P(0, 0)); eq(it.promptHtml, '<b>E</b>Pick up the list', 'in front');
+  it.update(0, P(0, 0, 0, 1)); eq(it.promptHtml, '', 'facing away');
+  it.update(0, P(0, 1.5)); eq(it.promptHtml, '', 'too far (2.5 m)');
+  it.update(0, { ...P(0, 0), pos: { x: 0, y: 3, z: 0 } }); eq(it.promptHtml, '', 'on the roof above');
+});
+
+await test('The nearest, most centred target wins', () => {
+  const it = new Interactions();
+  it.add({ id: 'far', label: 'Far', position: { x: 0, y: 0, z: -1.5 } });
+  it.add({ id: 'near', label: 'Near', position: { x: 0, y: 0, z: -0.8 } });
+  it.add({ id: 'side', label: 'Side', position: { x: 0.7, y: 0, z: -0.5 } });
+  it.update(0, P(0, 0)); eq(it.active.id, 'near', 'nearest centred');
+});
+
+await test('Pressing E uses it; once removes it; nothing to use returns false', () => {
+  const it = new Interactions();
+  let used = 0;
+  it.add({ label: 'Take', position: { x: 0, y: 0, z: -1 }, once: true, onUse: () => used++ });
+  it.update(0, P(0, 0));
+  eq(it.press(), true, 'used'); eq(used, 1, 'onUse');
+  it.update(0, P(0, 0));
+  eq([it.active, it.press(), used], [null, false, 1], 'gone');
+});
+
+await test('when() hides a target until its step is active', () => {
+  const it = new Interactions();
+  let open = false;
+  it.add({ label: 'Talk to Nur', position: { x: 0, y: 0, z: -1 }, when: () => open });
+  it.update(0, P(0, 0)); eq(it.promptHtml, '', 'hidden');
+  open = true; it.update(0, P(0, 0)); eq(it.promptHtml, '<b>E</b>Talk to Nur', 'shown');
+});
+
+await test('Hold targets: must hold the full time; letting go or looking away cancels', () => {
+  const it = new Interactions();
+  let used = 0;
+  it.add({ label: 'Turn the sluice wheel', hold: 2, position: { x: 0, y: 0, z: -1 }, onUse: () => used++ });
+  it.update(0, P(0, 0));
+  ok(it.promptHtml.includes('Hold to turn the sluice wheel'), 'hold prompt');
+  it.press(); it.update(1, P(0, 0)); eq(Math.round(it.progress * 100), 50, 'half');
+  it.release(); it.update(0.1, P(0, 0)); eq([it.progress, used], [0, 0], 'released early');
+  it.press(); it.update(1, P(0, 0)); it.update(0.5, P(0, 0, 0, 1)); eq(it.progress, 0, 'looked away');
+  it.update(0, P(0, 0)); it.press(); for (let i = 0; i < 21; i++) it.update(0.1, P(0, 0));
+  eq(used, 1, 'held to the end');
+});
+
+await test('Listen zone: hears only crouched within 4 m, hints to crouch when standing', () => {
+  const it = new Interactions();
+  const z = it.addListenZone({ position: { x: 0, y: 0, z: 0 } });
+  it.update(0, P(6, 0)); eq([z.canHear(), it.promptHtml], [false, ''], 'far');
+  it.update(0, P(3, 0)); eq([z.canHear(), it.promptHtml], [false, '<b>C</b>Crouch to listen'], 'standing');
+  it.update(0, P(3, 0, 0, -1, true)); eq([z.canHear(), it.promptHtml], [true, ''], 'crouched');
+});
+
+await test("Works with the game's Player (pos, forward(), crouchAmt) and moving targets", () => {
+  const it = new Interactions();
+  const npc = { x: 5, y: 0, z: 5 };
+  it.add({ label: 'Talk', getPosition: () => npc });
+  const player = { pos: { x: 0, y: 0, z: 0 }, forward: () => ({ x: 0, y: 0, z: -1 }), crouchAmt: 1 };
+  it.update(0, player); eq(it.active, null, 'npc far away');
+  npc.x = 0; npc.z = -1; it.update(0, player); eq(it.active?.label, 'Talk', 'npc walked up');
+  const z = it.addListenZone({ position: { x: 0, y: 0, z: 2 } }); it.update(0, player);
+  eq(z.canHear(), true, 'crouchAmt counts as crouched');
+});
+
+await test('Labels are escaped', () => {
+  const it = new Interactions();
+  it.add({ label: '<img>', position: { x: 0, y: 0, z: -1 } });
+  it.update(0, P(0, 0)); eq(it.promptHtml, '<b>E</b>&lt;img&gt;', 'escaped');
+});
+
+await test('Objectives: steps in order, early steps do nothing, last step completes', () => {
+  const o = new Objectives();
+  const events = [];
+  o.on('change', (e) => events.push(e.type));
+  o.start('M1');
+  eq(o.text, 'Talk to Nur at the loft', 'first step');
+  eq(o.complete('list'), false, 'too early');
+  for (const s of ['talk_nur', 'find', 'follow', 'listen', 'list']) eq(o.complete(s), true, s);
+  eq(o.currentStep.id, 'rooftop', 'last step');
+  o.complete('rooftop');
+  eq([o.completed, o.text], [true, 'Mission complete'], 'complete');
+  eq(events.filter((e) => e === 'complete').length, 1, 'one complete event');
+});
+
+await test('Optional steps never block; missions without steps show their goal', () => {
+  const o = new Objectives({ X: { title: 'X', goal: 'g', steps: [{ id: 'a', text: 'A' }, { id: 'opt', text: 'O', optional: true }, { id: 'b', text: 'B' }] } });
+  o.start('X'); o.complete('a');
+  eq(o.isCurrent('opt'), true, 'optional open');
+  o.complete('b'); eq(o.completed, true, 'done without optional');
+  const o2 = new Objectives(); o2.start('M3');
+  eq(o2.text, OBJECTIVES.M3.goal, 'goal shown');
+  o2.finish(); eq(o2.completed, true, 'finish()');
+});
+
+await test('Linked to the campaign: finishing M1 moves time on; side quests too', () => {
+  const c = new Campaign(); c.completeMainMission('prologue');
+  const o = new Objectives(); o.bindCampaign(c);
+  eq(o.missionId, 'M1', 'started M1 by itself');
+  for (const s of OBJECTIVES.M1.steps) o.complete(s.id);
+  eq([c.current.label, o.missionId], ['Day 1 Afternoon', null], 'free slot, no mission');
+  o.start('S1'); o.finish();
+  eq([c.state.sideQuests.S1, c.flag('kite_kids'), c.current.label], ['done', true, 'Day 1 Evening'], 'S1 done');
+  o.start('S4'); o.finish();
+  eq(c.currentMission.id, 'M2', 'M2 next');
+  eq(o.missionId, 'M2', 'M2 objectives started');
+});
+
+await test('Caught: main mission restarts from step 1, a side quest is dropped', () => {
+  const c = new Campaign(); c.completeMainMission('prologue');
+  const o = new Objectives(); o.bindCampaign(c);
+  o.complete('talk_nur'); o.complete('find');
+  c.caught();
+  eq(o.currentStep.id, 'talk_nur', 'M1 from the start');
+  c.escape();
+  for (const s of OBJECTIVES.M1.steps) o.complete(s.id);
+  o.start('S1'); c.caught();
+  eq(o.missionId, null, 'S1 dropped');
+  c.escape();
+  // the M1 capture already cost Day 1 Afternoon, so S1 ran in the Evening; this capture uses that up
+  eq([c.current.label, c.state.sideQuests.S1], ['Day 1 Night', 'open'], 'Evening used up, S1 not done');
+});
+
+await test('HUD shows the mission title and current step', () => {
+  const o = new Objectives();
+  const hud = new ObjectiveHud(o);
+  o.start('prologue');
+  eq(hud.el.querySelector('.rs-mt').textContent, 'Into Sangarh', 'title');
+  eq(hud.el.querySelector('.rs-st').textContent, 'Talk to Nur', 'step');
+  ok(hud.el.classList.contains('on'), 'visible');
+  hud.dispose();
+});
+
+const passed = results.filter((r) => r.ok).length;
+document.getElementById('testOut').innerHTML =
+  `<div class="summary ${passed === results.length ? 'pass' : 'fail'}">${passed} / ${results.length} tests passed</div>` +
+  results.map((r) => `<div class="test ${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ' — ' + r.msg}</div>`).join('');
+window.__interactTests = { passed, total: results.length, failures: results.filter((r) => !r.ok) };
+
+// ================= Interactive M1 sandbox =================
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+const S = 32; // pixels per metre
+const keys = new Set();
+const log = (s) => { $('log').textContent = s + '\n' + $('log').textContent; };
+
+const PLACES = {
+  loft:   { x: 2.5, z: 2.5, w: 3, h: 3, name: 'Pigeon loft', color: '#4b3a2d' },
+  market: { x: 9, z: 1, w: 5, h: 4, name: 'Cloth market', color: '#5a3a4a' },
+  tea:    { x: 13, z: 8, w: 4, h: 3, name: 'Tea stall', color: '#3d4a3a' },
+  roof:   { x: 17, z: 10.5, w: 2.6, h: 2.4, name: 'Rooftop ladder', color: '#4a4030' },
+  well:   { x: 3, z: 9, w: 3, h: 3, name: 'Sluice wheel', color: '#2d3d4a' },
+};
+
+let campaign, obj, it, dlg, hud, subs, player, mir, listen, listening, unbind;
+
+function setup() {
+  hud?.dispose(); subs?.dispose(); unbind?.(); dlg?.stop();
+  campaign = new Campaign(); campaign.completeMainMission('prologue');
+  obj = new Objectives();
+  hud = new ObjectiveHud(obj);
+  subs = new Subtitles(document.body);
+  dlg = new DialoguePlayer({ subtitles: subs, getFlag: (f) => campaign.flag(f) });
+  it = new Interactions();
+  player = { pos: { x: 4, y: 0, z: 5.5 }, forward: { x: 1, z: 0 }, crouched: false };
+  mir = { x: 11.5, y: 0, z: 3, path: [{ x: 11.5, z: 6.5 }, { x: 14.5, z: 6.5 }, { x: 14.5, z: 8.6 }], walking: false, gone: false };
+  listening = false;
+  obj.on('step', (e) => log(`✓ ${e.text}`));
+  obj.on('complete', (e) => log(`★ Mission complete: ${e.title}`));
+  unbind = obj.bindCampaign(campaign);
+  campaign.on('slot', () => log(`Time moves on: ${campaign.current.label}`));
+
+  it.add({ label: 'Talk to Nur', position: { x: 3.4, y: 0, z: 3.4 }, radius: 1.8, when: () => obj.isCurrent('talk_nur') && !dlg.isPlaying,
+    onUse: () => dlg.play('m1.loft').then(() => obj.complete('talk_nur')) });
+  it.add({ label: 'Pick up the list', position: { x: 15.4, y: 0, z: 7.4 }, when: () => obj.isCurrent('list'), once: false,
+    onUse: () => { obj.complete('list'); dlg.play('m1.list'); } });
+  it.add({ label: 'Climb to the rooftop', position: { x: 18.3, y: 0, z: 11.7 }, radius: 1.8, when: () => obj.isCurrent('rooftop') && !dlg.isPlaying,
+    onUse: () => dlg.play('m1.rooftop').then(() => obj.complete('rooftop')) });
+  it.add({ label: 'Turn the sluice wheel', hold: 2.5, position: { x: 4.5, y: 0, z: 10.5 }, radius: 1.8,
+    onUse: () => log('The sluice wheel creaks round. (M5 test: water drops)') });
+  listen = it.addListenZone({ getPosition: () => mir });
+  log('M1 started. Talk to Nur in the loft (top left).');
+}
+
+function update(dt) {
+  // movement
+  const sp = (player.crouched ? 1.6 : 3.2) * dt;
+  let mx = 0, mz = 0;
+  if (keys.has('KeyW')) mz -= 1; if (keys.has('KeyS')) mz += 1;
+  if (keys.has('KeyA')) mx -= 1; if (keys.has('KeyD')) mx += 1;
+  const l = Math.hypot(mx, mz) || 1;
+  player.pos.x = Math.max(0.3, Math.min(19.7, player.pos.x + mx / l * sp));
+  player.pos.z = Math.max(0.3, Math.min(12.7, player.pos.z + mz / l * sp));
+
+  // M1 story triggers (in the game these live in the M1 scene script)
+  const d = Math.hypot(player.pos.x - mir.x, player.pos.z - mir.z);
+  if (obj.isCurrent('find') && d < 6 && !dlg.isPlaying) {
+    obj.complete('find');
+    dlg.play('m1.cloth_market', { canHear: listen.canHear }).then(() => { mir.walking = true; });
+  }
+  if (mir.walking && mir.path.length) {
+    const t = mir.path[0], dx = t.x - mir.x, dz = t.z - mir.z, dd = Math.hypot(dx, dz);
+    if (dd < 0.05) mir.path.shift(); else { const s = Math.min(dd, 1.1 * dt); mir.x += dx / dd * s; mir.z += dz / dd * s; }
+    if (!mir.path.length) { mir.walking = false; if (obj.isCurrent('follow')) obj.complete('follow'); }
+  }
+  if (obj.isCurrent('listen') && !listening && !dlg.isPlaying) {
+    listening = true;
+    dlg.play('m1.tea_stall', { canHear: listen.canHear }).then((r) => {
+      listening = false;
+      if (r.heardKey) { obj.complete('listen'); mir.gone = true; log('Mir Bakhsh limps away and drops a folded list.'); }
+      else log(`Missed what he said (heard lines ${JSON.stringify(r.heard)}). Get closer, crouch, and listen again.`);
+    });
+  }
+
+  it.update(dt, player);
+  dlg.update(dt);
+  $('prompt').innerHTML = it.promptHtml;
+}
+
+function draw() {
+  g.fillStyle = '#3a2c22'; g.fillRect(0, 0, cv.width, cv.height);
+  g.strokeStyle = 'rgba(255,255,255,.04)';
+  for (let x = 0; x <= 20; x++) { g.beginPath(); g.moveTo(x * S, 0); g.lineTo(x * S, cv.height); g.stroke(); }
+  for (let z = 0; z <= 13; z++) { g.beginPath(); g.moveTo(0, z * S); g.lineTo(cv.width, z * S); g.stroke(); }
+  g.font = '11px system-ui'; g.textAlign = 'left';
+  for (const p of Object.values(PLACES)) {
+    g.fillStyle = p.color; g.fillRect(p.x * S, p.z * S, p.w * S, p.h * S);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(p.name, p.x * S + 4, p.z * S + 13);
+  }
+  // listen zone
+  if (!mir.gone) {
+    g.beginPath(); g.arc(mir.x * S, mir.z * S, 4 * S, 0, Math.PI * 2);
+    g.fillStyle = listen.canHear() ? 'rgba(127,191,127,.12)' : 'rgba(217,169,91,.07)'; g.fill();
+    g.strokeStyle = 'rgba(217,169,91,.35)'; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
+  }
+  // targets
+  for (const t of it.targets.values()) {
+    if (t.when && !t.when()) continue;
+    const p = t.position;
+    g.beginPath(); g.arc(p.x * S, p.z * S, 6, 0, Math.PI * 2);
+    g.fillStyle = it.active === t ? '#d9a95b' : 'rgba(217,169,91,.45)'; g.fill();
+    if (it.active === t && it.progress > 0) { g.beginPath(); g.arc(p.x * S, p.z * S, 11, -Math.PI / 2, -Math.PI / 2 + it.progress * Math.PI * 2); g.strokeStyle = '#d9a95b'; g.lineWidth = 3; g.stroke(); g.lineWidth = 1; }
+  }
+  // people
+  const dot = (x, z, c, label) => { g.beginPath(); g.arc(x * S, z * S, 8, 0, Math.PI * 2); g.fillStyle = c; g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(label, x * S, z * S - 12); g.textAlign = 'left'; };
+  dot(3.4, 3.4, '#8f9cf0', 'Nur');
+  if (!mir.gone) { dot(mir.x, mir.z, '#8fd08a', 'Mir Bakhsh'); if (!mir.walking && mir.path.length === 0) dot(14.5, 9.6, '#d98a6a', 'Captain'); }
+  // player + facing cone
+  const px = player.pos.x * S, pz = player.pos.z * S, a = Math.atan2(player.forward.z, player.forward.x), r = 1.6 * S, w = 55 * Math.PI / 180;
+  g.beginPath(); g.moveTo(px, pz); g.arc(px, pz, r, a - w, a + w); g.closePath(); g.fillStyle = 'rgba(255,255,255,.07)'; g.fill();
+  g.beginPath(); g.arc(px, pz, player.crouched ? 6 : 9, 0, Math.PI * 2); g.fillStyle = '#e8dfd4'; g.fill();
+  g.beginPath(); g.moveTo(px, pz); g.lineTo(px + Math.cos(a) * 16, pz + Math.sin(a) * 16); g.strokeStyle = '#211d1a'; g.lineWidth = 3; g.stroke(); g.lineWidth = 1;
+}
+
+function renderPanel() {
+  const m = obj.mission;
+  $('mtitle').textContent = m ? `${m.id} — ${m.title}` : '(no mission: free slot)';
+  $('steps').innerHTML = obj.steps.map((s) => `<li class="${s.status}">${s.status === 'done' ? '✓' : s.status === 'current' ? '▸' : '·'} ${s.text}</li>`).join('');
+  $('kv').innerHTML = `<dt>Campaign</dt><dd>${campaign.current.label}${campaign.inPrison ? ' (in prison)' : ''}</dd><dt>Times caught</dt><dd>${campaign.timesCaught}</dd><dt>Crouched</dt><dd>${player.crouched ? 'yes' : 'no'}</dd><dt>Can hear Mir Bakhsh</dt><dd>${listen.canHear() ? 'yes' : 'no'}</dd>`;
+}
+
+cv.addEventListener('mousemove', (e) => {
+  const r = cv.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * cv.width / r.width / S, mz = (e.clientY - r.top) * cv.height / r.height / S;
+  const dx = mx - player.pos.x, dz = mz - player.pos.z, l = Math.hypot(dx, dz);
+  if (l > 0.1) player.forward = { x: dx / l, z: dz / l };
+});
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) keys.add(e.code);
+  if (e.code === 'KeyC') player.crouched = !player.crouched;
+  if (e.code === 'KeyE') it.press();
+  if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); dlg.next(); }
+});
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyE') it.release(); });
+$('caught').onclick = () => {
+  if (campaign.inPrison || !campaign.currentMission) return;
+  dlg.stop(); campaign.caught();
+  const wake = campaign.state.prison.wakeLine;
+  setup2AfterCapture(wake);
+};
+function setup2AfterCapture(wake) {
+  log('Caught! Wake up in the step-well prison…');
+  dlg.play('prison.wake', { variant: wake }).then(() => {
+    campaign.escape(); log(`Escaped. ${campaign.currentMission.id} starts again.`);
+    player.pos = { x: 4, y: 0, z: 5.5 };
+    mir = { x: 11.5, y: 0, z: 3, path: [{ x: 11.5, z: 6.5 }, { x: 14.5, z: 6.5 }, { x: 14.5, z: 8.6 }], walking: false, gone: false };
+    listening = false;
+  });
+}
+$('restart').onclick = () => { $('log').textContent = ''; setup(); };
+
+setup();
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  update(dt); draw(); renderPanel();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__sandbox = { get obj() { return obj; }, get campaign() { return campaign; }, get it() { return it; }, get player() { return player; }, get dlg() { return dlg; }, update };
+</script>
+</body>
+</html>

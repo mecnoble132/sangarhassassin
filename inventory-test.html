@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rooftop Shade — tool belt test</title>
+<style>
+  :root { --bg:#211d1a; --panel:#2c2622; --line:#4a3f37; --text:#e8dfd4; --dim:#a8998a; --ok:#7fbf7f; --bad:#e07a6a; --gold:#d9a95b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(ellipse at 50% 20%, #4a3424, #1a120d 70%); min-height:100vh; color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:20px 20px 120px; display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+  h1 { grid-column:1/-1; margin:0; font-size:20px; font-weight:600; }
+  h1 small { color:var(--dim); font-weight:400; font-size:13px; margin-left:8px; }
+  section { background:rgba(44,38,34,.94); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--gold); }
+  button { background:#3d342d; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--gold); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  label { font-size:13px; color:var(--dim); }
+  .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; font-size:13px; } .kv dt { color:var(--dim); }
+  pre.log { max-height:200px; overflow:auto; background:#1b1815; padding:8px; margin:10px 0 0; font-size:12px; white-space:pre-wrap; }
+  #tests { grid-column:1/-1; }
+  .test { font:12px ui-monospace, monospace; padding:2px 0; } .pass { color:var(--ok); } .fail { color:var(--bad); } .summary { font-weight:600; margin-bottom:6px; }
+  kbd { background:#1b1815; border:1px solid var(--line); border-radius:3px; padding:0 5px; font-size:12px; }
+  #arena { height:120px; border:1px dashed var(--line); border-radius:6px; display:flex; align-items:center; justify-content:center; color:var(--dim); cursor:crosshair; user-select:none; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rooftop Shade — tool belt test <small>Stage 2 · inventory.js + data/tools.js · the belt is bottom-left</small></h1>
+
+  <section>
+    <h2>Pick things up</h2>
+    <div class="row" id="pick"></div>
+    <div class="row">
+      <button id="storyItem">Pick up Mir Bakhsh's list (story item)</button>
+      <button id="newSlot">New time slot (reset belt)</button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="guard"> A guard is close (left mouse = strike)</label>
+      <label><input type="checkbox" id="atJars"> Standing at the water jars (M6)</label>
+      <label><input type="checkbox" id="s3"> S3 done (sleeping draught)</label>
+    </div>
+    <div id="arena">Click here = left mouse · wheel here = change tool</div>
+    <div style="margin-top:8px;font-size:12px;color:var(--dim)"><kbd>1</kbd>–<kbd>4</kbd> select · <kbd>E</kbd> use at a place · <kbd>Esc</kbd> leave a swap</div>
+  </section>
+
+  <section>
+    <h2>State</h2>
+    <dl class="kv" id="kv"></dl>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <section id="tests">
+    <h2>Automatic tests</h2>
+    <div id="testOut"></div>
+  </section>
+</main>
+
+<script type="module">
+import { ToolBelt, BeltHud } from './src/inventory.js';
+import { TOOLS } from './src/data/tools.js';
+import { Board } from './src/board.js';
+import { Campaign } from './src/campaign.js';
+
+// ================= Automatic tests =================
+const results = [];
+function test(name, fn) {
+  try { fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, msg: e.message }); console.error(name, e); }
+}
+function eq(a, b, what) { const sa = JSON.stringify(a), sb = JSON.stringify(b); if (sa !== sb) throw new Error(`${what}: expected ${sb}, got ${sa}`); }
+function ok(v, what) { if (!v) throw new Error(what); }
+const ids = (b) => b.slots.map((s) => s ? `${s.id}${s.count > 1 ? '×' + s.count : ''}` : '-');
+
+test('Four slots; 1–4 and the wheel select, the wheel wraps', () => {
+  const b = new ToolBelt();
+  eq(b.slots.length, 4, 'slots');
+  b.select(2); eq(b.selected, 2, 'key 3');
+  b.scroll(1); b.scroll(1); eq(b.selected, 0, 'wrapped forward');
+  b.scroll(-1); eq(b.selected, 3, 'wrapped back');
+  b.select(9); eq(b.selected, 3, 'out of range ignored');
+});
+
+test('Pebbles stack to 5, then spill into the next free slot', () => {
+  const b = new ToolBelt();
+  b.pickUp('pebbles', 3); b.pickUp('pebbles', 4);
+  eq(ids(b), ['pebbles×5', 'pebbles×2', '-', '-'], 'stacked');
+  eq(b.count('pebbles'), 7, 'count');
+});
+
+test('Left mouse throws a pebble; with a guard close it strikes instead', () => {
+  const b = new ToolBelt(); b.pickUp('pebbles', 2);
+  eq(b.useHeld({ guardClose: true }), { action: 'strike', tool: null }, 'strike');
+  eq(b.count('pebbles'), 2, 'nothing thrown');
+  eq(b.useHeld(), { action: 'throw', tool: 'pebbles' }, 'throw');
+  b.useHeld();
+  eq([b.count('pebbles'), b.slots[0]], [0, null], 'slot empties');
+  eq(b.useHeld(), { action: 'none', tool: null }, 'empty hands');
+});
+
+test('Carried props do nothing on click, but keep the disguise while held', () => {
+  const b = new ToolBelt(); b.pickUp('pebbles', 5); b.pickUp('linen');
+  eq(b.disguiseHeld, false, 'pebbles in hand');
+  b.select(1);
+  eq([b.held.id, b.disguiseHeld], ['linen', true], 'linen in hand');
+  eq(b.useHeld().action, 'none', 'click does nothing');
+  ok(b.has('linen'), 'still carried');
+});
+
+test('Full belt: a new tool asks for a swap; Esc leaves it, a slot swaps it', () => {
+  const b = new ToolBelt();
+  for (const t of ['pebbles', 'cord', 'tray', 'lamp']) b.pickUp(t);
+  const r = b.pickUp('linen');
+  eq([r.swap, b.pendingSwap?.id], [true, 'linen'], 'swap asked');
+  eq(b.resolveSwap(null), null, 'left on the ground');
+  eq([b.pendingSwap, b.has('linen')], [null, false], 'nothing changed');
+  b.pickUp('linen');
+  eq(b.resolveSwap(2), { id: 'tray', count: 1 }, 'tray dropped');
+  eq(ids(b), ['pebbles', 'cord', 'linen', 'lamp'], 'linen in slot 3');
+});
+
+test('Full belt with a full stack: extra pebbles stay on the ground, no swap', () => {
+  const b = new ToolBelt();
+  b.pickUp('pebbles', 5); for (const t of ['cord', 'tray', 'lamp']) b.pickUp(t);
+  const r = b.pickUp('pebbles', 2);
+  eq([r.taken, r.leftover, r.swap], [0, 2, false], 'no room');
+});
+
+test('Story items go to the journal board, never into a slot', () => {
+  const board = new Board(); const b = new ToolBelt({ board });
+  const r = b.pickUp('item_list');
+  eq([r.story, ids(b)], [true, ['-', '-', '-', '-']], 'no slot used');
+  ok(board.hasItem('item_list'), 'on the board');
+});
+
+test('Sleeping draught: E at the water jars uses it from any slot', () => {
+  const b = new ToolBelt(); b.pickUp('pebbles', 5); b.pickUp('sleeping_draught');
+  eq(b.toolForSpot('somewhere_else'), null, 'wrong place');
+  eq(b.toolForSpot('water_jars')?.spotLabel, TOOLS.sleeping_draught.spotLabel, 'prompt at the jars');
+  eq(b.useAtSpot('water_jars'), 'sleeping_draught', 'poured (pebbles were selected)');
+  eq(b.has('sleeping_draught'), false, 'used up');
+  eq(b.useAtSpot('water_jars'), null, 'nothing left to pour');
+});
+
+test('New time slot: full pebbles; the draught from S3 stays until M6 is done', () => {
+  const c = new Campaign(); const b = new ToolBelt(); b.bindCampaign(c);
+  eq(ids(b), ['pebbles×5', '-', '-', '-'], 'start');
+  c.completeMainMission('prologue'); c.completeMainMission('M1');
+  b.pickUp('cord'); b.useHeld(); b.useHeld();
+  c.completeSideQuest('S1');
+  eq(ids(b), ['pebbles×5', '-', '-', '-'], 'mission tools gone, pebbles refilled');
+  c.completeSideQuest('S4'); c.completeMainMission('M2'); c.completeSideQuest('S5');
+  c.completeMainMission('M3'); c.completeMainMission('M4'); c.completeMainMission('M5');
+  c.completeSideQuest('S2'); c.completeSideQuest('S3');
+  ok(b.has('sleeping_draught'), 'draught carried into Day 3 Evening');
+  b.useAtSpot('water_jars');
+  c.caught(); c.escape();
+  ok(b.has('sleeping_draught'), 'caught in M6: the mission restarts, so the draught is back');
+  c.completeMainMission('M6');
+  eq(b.has('sleeping_draught'), false, 'gone after M6');
+});
+
+test('A mission can take its prop back', () => {
+  const b = new ToolBelt(); b.pickUp('tray');
+  eq(b.remove('tray'), 1, 'removed'); eq(b.has('tray'), false, 'gone');
+  eq(b.remove('tray'), 0, 'nothing to remove');
+});
+
+test('HUD draws 4 slots, the selection, counts and the swap question', () => {
+  const b = new ToolBelt(); const hud = new BeltHud(b);
+  b.pickUp('pebbles', 4);
+  eq(hud.el.querySelectorAll('.rs-slot').length, 4, 'slots');
+  eq(hud.el.querySelector('.rs-slot.sel .rs-count')?.textContent, '4', 'count shown');
+  for (const t of ['cord', 'tray', 'lamp']) b.pickUp(t);
+  b.pickUp('linen');
+  ok(hud.swapEl.classList.contains('on') && hud.swapEl.textContent.includes('Linen'), 'swap question');
+  hud.dispose();
+});
+
+const passed = results.filter((r) => r.ok).length;
+document.getElementById('testOut').innerHTML =
+  `<div class="summary ${passed === results.length ? 'pass' : 'fail'}">${passed} / ${results.length} tests passed</div>` +
+  results.map((r) => `<div class="test ${r.ok ? 'pass' : 'fail'}">${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ' — ' + r.msg}</div>`).join('');
+window.__beltTests = { passed, total: results.length, failures: results.filter((r) => !r.ok) };
+
+// ================= Interactive =================
+const $ = (id) => document.getElementById(id);
+const board = new Board();
+const belt = new ToolBelt({ board });
+const hud = new BeltHud(belt);
+const log = (s) => { $('log').textContent = s + '\n' + $('log').textContent; };
+const fakeCampaign = { flag: (f) => f === 'sleep_draught' && $('s3').checked, state: { missions: { M6: 'upcoming' } } };
+belt.resetForSlot(fakeCampaign);
+
+$('pick').innerHTML = Object.entries(TOOLS).map(([id, t]) => `<button data-id="${id}">${t.name}${t.stack > 1 ? ' (+3)' : ''}</button>`).join('');
+$('pick').addEventListener('click', (e) => {
+  const id = e.target.dataset?.id; if (!id) return;
+  const r = belt.pickUp(id, TOOLS[id].stack > 1 ? 3 : 1);
+  log(r.swap ? `Belt full: choose a slot for the ${TOOLS[id].name} (1–4) or Esc` : `Picked up ${TOOLS[id].name}: ${r.taken} taken${r.leftover ? `, ${r.leftover} left on the ground` : ''}`);
+  render();
+});
+$('storyItem').onclick = () => { belt.pickUp('item_list'); log("Mir Bakhsh's list → journal board (no slot)"); render(); };
+$('newSlot').onclick = () => { belt.resetForSlot(fakeCampaign); log('New time slot: belt reset'); render(); };
+
+$('arena').addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const r = belt.useHeld({ guardClose: $('guard').checked });
+  log(r.action === 'strike' ? 'Dagger strike!' : r.action === 'throw' ? 'Threw a pebble. *clack* — a guard turns to look' : `Nothing to use${r.tool ? ` (${TOOLS[r.tool].name} is just carried)` : ''}`);
+  render();
+});
+$('arena').addEventListener('wheel', (e) => { e.preventDefault(); belt.scroll(e.deltaY > 0 ? 1 : -1); render(); }, { passive: false });
+addEventListener('keydown', (e) => {
+  const n = '1234'.indexOf(e.key);
+  if (n >= 0) {
+    if (belt.pendingSwap) { const d = belt.resolveSwap(n); log(`Swapped. Dropped: ${d ? TOOLS[d.id].name : 'nothing'}`); }
+    else belt.select(n);
+  }
+  if (e.key === 'Escape' && belt.pendingSwap) { belt.resolveSwap(null); log('Left it on the ground'); }
+  if (e.code === 'KeyE') {
+    if (!$('atJars').checked) log('Nothing to use here (tick "Standing at the water jars")');
+    else { const id = belt.useAtSpot('water_jars'); log(id ? 'Poured the sleeping draught into the jars' : 'You have nothing to pour'); }
+  }
+  render();
+});
+function render() {
+  const h = belt.held;
+  const spot = $('atJars').checked ? belt.toolForSpot('water_jars') : null;
+  $('kv').innerHTML = `<dt>In hand</dt><dd>${h ? `${h.name}${h.stack > 1 ? ' ×' + h.count : ''}` : 'Dagger only'}</dd>` +
+    `<dt>Disguise holds</dt><dd>${belt.disguiseHeld ? 'yes (carrying a prop)' : 'no'}</dd>` +
+    `<dt>E prompt here</dt><dd>${spot ? `<b>E</b> ${spot.spotLabel}` : '—'}</dd>` +
+    `<dt>Journal board items</dt><dd>${board.items.map((i) => i.text).join(', ') || 'none'}</dd>`;
+}
+document.addEventListener('change', render);
+render();
+log('Pebbles are in slot 1. Click the box to throw, pick up more tools, try filling the belt.');
+</script>
+</body>
+</html>

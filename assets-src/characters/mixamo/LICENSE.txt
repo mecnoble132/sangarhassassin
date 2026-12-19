@@ -1,0 +1,4 @@
+Animations from Mixamo (Adobe), https://www.mixamo.com, downloaded 19 Dec 2026 as FBX without skin, 30 fps.
+Mixamo's terms allow its animations in personal, commercial and non-profit games royalty-free, but not
+redistribution of the raw files on their own. These .fbx files are build inputs: tools/retarget-mixamo.mjs
+fits them to the game's skeleton and writes assets-src/characters/mixamo-clips.json, which the game loads.

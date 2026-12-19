@@ -1,0 +1,16 @@
+{
+  "note": "Phase 1 run of ?bench=shots&tag=p1 on Low, 9 Dec 2026. Draw calls and triangles are valid. Frame times are NOT: the browser pane was hidden, so the page ran at about 1 fps. A synchronous render-and-wait timing (lighting.render + readPixels, median of 25, no game update) gave bazaar 31-36 ms, chowk 27 ms, camp 25 ms. Re-run ?bench with the window in view.",
+  "gpu": "ANGLE (Intel, Intel(R) HD Graphics 4600 (0x00000412) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "quality": "Low",
+  "canvas": "870x651",
+  "pixelRatio": 0.85,
+  "mainPassDrawCallsBazaar": { "beforePeopleMerge": 507, "phase1": 235 },
+  "views": [
+    { "view": "bazaar gateway, day", "time": "bazaarMorning", "drawCalls": 258, "triangles": 708444, "phase0DrawCalls": 754, "phase0Triangles": 1108059 },
+    { "view": "chowk, dusk", "time": "evening", "drawCalls": 139, "triangles": 447910, "phase0DrawCalls": 459, "phase0Triangles": 881765 },
+    { "view": "caravan camp, night", "time": "moonrise", "drawCalls": 226, "triangles": 346088, "phase0DrawCalls": 425, "phase0Triangles": 517789 },
+    { "view": "loft door on the roofs, dusk", "time": "evening", "drawCalls": 149, "triangles": 339576, "phase0DrawCalls": 331, "phase0Triangles": 507931 },
+    { "view": "step-well prison cell", "time": "evening", "drawCalls": 141, "triangles": 105718, "phase0DrawCalls": 192, "phase0Triangles": 239663 },
+    { "view": "palace service court", "time": "palaceAfternoon", "drawCalls": 55, "triangles": 123142 }
+  ]
+}
